@@ -42,6 +42,9 @@ go run ./cmd/mim config init
 | `a` | Normal / Pane | Select all visible panes as targets |
 | `m` | Normal / Pane | Switch between `compare` and `synthesize` mode |
 | `ctrl+s` / `s` | Any / Normal | Trigger synthesis in pane 3 |
+| `c` | Pane | Cycle agent for focused pane |
+| `M` | Pane | Edit model name for focused pane |
+| `t` | Pane | Cycle thinking/effort level for focused pane |
 | `z` | Pane | Toggle zoomed full-width view for focused pane |
 | `j` / `k` / `PgUp` / `PgDn` | Pane | Scroll Markdown viewport |
 | `i` | Pane | Return focus to prompt in Insert mode |
@@ -51,7 +54,7 @@ go run ./cmd/mim config init
 
 ## Configuration
 
-`mim` reads `$XDG_CONFIG_HOME/mim/config.toml` (falling back to `~/.config/mim/config.toml`) and merges overrides on top of built-in presets for `codex`, `pi`, `claude`, and `gemini`.
+`mim` reads `$XDG_CONFIG_HOME/mim/config.toml` (falling back to `~/.config/mim/config.toml`) and merges overrides on top of built-in presets for `antigravity`, `claude`, `codex`, and `pi`.
 
 ```toml
 mode = "synthesize"
@@ -62,8 +65,15 @@ synthesizer = "codex"
 [agents.codex]
 command = "codex"
 args = ["exec", "--skip-git-repo-check"]
+model = "o3"
+thinking = "high"
 prompt_mode = "stdin"
 ```
+
+Built-in presets map `model` and `thinking` to each CLI's flags automatically (`--model` / `-c model_reasoning_effort=...` for `codex`, `--model` / `--thinking` for `pi`, `--model` / `--effort` for `antigravity` and `claude`).
+Custom CLIs can set `model_args` and `thinking_args` using `{{model}}` and `{{thinking}}` placeholders.
+Each pane header displays `[model · thinking]`.
+Pass `--thinking <level>` on launch, or focus a pane and press `c` to cycle its agent, `M` to edit its model, or `t` to cycle its thinking level.
 
 ## Theming
 

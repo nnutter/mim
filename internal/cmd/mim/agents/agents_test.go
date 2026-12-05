@@ -27,6 +27,8 @@ func TestAgentsCommandListsConfiguredAgents(t *testing.T) {
 
 	require.NoError(t, root.ExecuteContext(t.Context()))
 	plain := ansi.Strip(out.String())
+	assert.Contains(t, plain, "Model")
+	assert.Contains(t, plain, "Thinking")
 	assert.Contains(t, plain, "codex")
 	assert.Contains(t, plain, "pi")
 	assert.Contains(t, plain, "claude")

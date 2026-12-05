@@ -32,6 +32,7 @@ type Options struct {
 	Mode        string
 	Agents      []string
 	Synthesizer string
+	Thinking    string
 	LogFile     string
 	Prompt      string
 }
@@ -53,6 +54,7 @@ func NewCommand() *cobra.Command {
 	cmd.Flags().StringVarP(&opts.Mode, "mode", "m", "", "consultation mode: compare (2 panes) or synthesize (3 panes)")
 	cmd.Flags().StringSliceVarP(&opts.Agents, "agents", "a", nil, "comma-separated pair of researcher agent IDs")
 	cmd.Flags().StringVarP(&opts.Synthesizer, "synthesizer", "s", "", "synthesizer agent ID for 3-pane mode")
+	cmd.Flags().StringVar(&opts.Thinking, "thinking", "", "override thinking/effort level for all agents (e.g. low, medium, high, xhigh)")
 	cmd.Flags().StringVar(&opts.LogFile, "log-file", "", "write application logs to this file")
 
 	cmd.AddCommand(
@@ -87,12 +89,13 @@ func (o *Options) RunE(cmd *cobra.Command, args []string) error {
 
 	logger.Info("starting mim", "mode", cfg.Mode, "researchers", cfg.Researchers, "synthesizer", cfg.Synthesizer)
 
-	sess, runners := buildSessionAndRunners(cfg)
+	sess, runners, available := buildSessionAndRunners(cfg)
 	model := tui.New(tui.Options{
-		Session:       sess,
-		Runners:       runners,
-		Theme:         theme,
-		InitialPrompt: o.Prompt,
+		Session:         sess,
+		Runners:         runners,
+		AvailableAgents: available,
+		Theme:           theme,
+		InitialPrompt:   o.Prompt,
 	})
 
 	prog := tea.NewProgram(model, tea.WithContext(cmd.Context()))
@@ -119,13 +122,19 @@ func (o *Options) resolveConfig() (config.Config, error) {
 	if synth := strings.TrimSpace(o.Synthesizer); synth != "" {
 		cfg.Synthesizer = synth
 	}
+	if thinking := strings.ToLower(strings.TrimSpace(o.Thinking)); thinking != "" {
+		for id, ag := range cfg.Agents {
+			ag.Thinking = thinking
+			cfg.Agents[id] = ag
+		}
+	}
 	if err := cfg.Validate(); err != nil {
 		return config.Config{}, err
 	}
 	return cfg, nil
 }
 
-func buildSessionAndRunners(cfg config.Config) (*session.Session, [3]agent.Runner) {
+func buildSessionAndRunners(cfg config.Config) (*session.Session, [3]agent.Runner, []tui.AgentOption) {
 	r0Cfg := cfg.Agents[cfg.Researchers[0]]
 	r1Cfg := cfg.Agents[cfg.Researchers[1]]
 	synthID := cmp.Or(cfg.Synthesizer, cfg.Researchers[0])
@@ -139,12 +148,27 @@ func buildSessionAndRunners(cfg config.Config) (*session.Session, [3]agent.Runne
 		cfg.Mode,
 		cfg.SynthesisPrompt,
 		[2]session.AgentSpec{
-			{ID: r0.ID(), Label: r0.Label()},
-			{ID: r1.ID(), Label: r1.Label()},
+			{ID: r0.ID(), Label: r0.Label(), Model: r0.Model(), Thinking: r0.Thinking()},
+			{ID: r1.ID(), Label: r1.Label(), Model: r1.Model(), Thinking: r1.Thinking()},
 		},
-		session.AgentSpec{ID: r2.ID(), Label: r2.Label()},
+		session.AgentSpec{ID: r2.ID(), Label: r2.Label(), Model: r2.Model(), Thinking: r2.Thinking()},
 	)
-	return sess, [3]agent.Runner{r0, r1, r2}
+
+	names := cfg.AgentNames()
+	available := make([]tui.AgentOption, 0, len(names))
+	for _, id := range names {
+		r := cli.New(id, cfg.Agents[id])
+		available = append(available, tui.AgentOption{
+			Spec: session.AgentSpec{
+				ID:       r.ID(),
+				Label:    r.Label(),
+				Model:    r.Model(),
+				Thinking: r.Thinking(),
+			},
+			Runner: r,
+		})
+	}
+	return sess, [3]agent.Runner{r0, r1, r2}, available
 }
 
 func setupLogger(logPath string, theme designet.Theme) (*log.Logger, func(), error) {

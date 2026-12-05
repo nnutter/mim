@@ -53,14 +53,16 @@ func (o *Options) RunE(cmd *cobra.Command, _ []string) error {
 	}
 
 	styles := theme.Styles()
-	tbl := styles.Table.NewTable("ID", "Label", "Command", "Status")
+	tbl := styles.Table.NewTable("ID", "Label", "Model", "Thinking", "Command", "Status")
 	for _, id := range cfg.AgentNames() {
 		ag := cfg.Agents[id]
 		status := styles.Warning.Render("not found")
 		if _, lookErr := exec.LookPath(ag.Command); lookErr == nil {
 			status = styles.Success.Render("available")
 		}
-		tbl.Row(id, ag.DisplayLabel(id), ag.Command, status)
+		model := cmp.Or(ag.Model, styles.Muted.Render("(default)"))
+		thinking := cmp.Or(ag.Thinking, styles.Muted.Render("(default)"))
+		tbl.Row(id, ag.DisplayLabel(id), model, thinking, ag.Command, status)
 	}
 
 	_, err = fmt.Fprintln(cmd.OutOrStdout(), tbl.Render())
