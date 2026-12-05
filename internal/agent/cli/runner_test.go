@@ -33,6 +33,8 @@ func TestHelperProcess(t *testing.T) {
 	case "echo-arg":
 		arg := os.Args[len(os.Args)-1]
 		fmt.Printf("# Arg\n\n%s", arg)
+	case "echo-all-args":
+		fmt.Println(strings.Join(os.Args, " "))
 	case "fail":
 		fmt.Fprintln(os.Stderr, "boom on stderr")
 		os.Exit(1)
@@ -131,4 +133,29 @@ func TestRunnerRespectsContextCancellation(t *testing.T) {
 	err := runner.Run(ctx, agent.Request{Prompt: "wait"}, nil)
 	require.Error(t, err)
 	require.ErrorContains(t, err, "canceled")
+}
+
+func TestRunnerExpandsModelAndThinkingArgs(t *testing.T) {
+	cfg := helperConfig("echo-all-args", config.PromptModeStdin)
+	cfg.Model = "o3"
+	cfg.ModelArgs = []string{"--model", "{{model}}"}
+	cfg.Thinking = "medium"
+	cfg.ThinkingArgs = []string{"-c", "model_reasoning_effort={{thinking}}"}
+
+	runner := cli.New("codex", cfg)
+	assert.Equal(t, "o3", runner.Model())
+	assert.Equal(t, "medium", runner.Thinking())
+
+	var out string
+	err := runner.Run(t.Context(), agent.Request{
+		Prompt:   "test",
+		Thinking: "high", // per-request override takes precedence
+	}, func(ev agent.Event) {
+		if done, ok := ev.(agent.DoneEvent); ok {
+			out = done.FullText
+		}
+	})
+	require.NoError(t, err)
+	assert.Contains(t, out, "--model o3")
+	assert.Contains(t, out, "-c model_reasoning_effort=high")
 }

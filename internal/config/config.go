@@ -48,6 +48,10 @@ type AgentConfig struct {
 	Kind                string            `toml:"kind"`
 	Command             string            `toml:"command"`
 	Args                []string          `toml:"args"`
+	Model               string            `toml:"model"`
+	ModelArgs           []string          `toml:"model_args"`
+	Thinking            string            `toml:"thinking"`
+	ThinkingArgs        []string          `toml:"thinking_args"`
 	Env                 map[string]string `toml:"env"`
 	PromptMode          PromptMode        `toml:"prompt_mode"`
 	MarkdownInstruction string            `toml:"markdown_instruction"`
@@ -136,32 +140,40 @@ func (c Config) validateRoles() error {
 func BuiltinAgents() map[string]AgentConfig {
 	return map[string]AgentConfig{
 		"codex": {
-			Label:      "codex",
-			Kind:       "cli",
-			Command:    "codex",
-			Args:       []string{"exec", "--skip-git-repo-check"},
-			PromptMode: PromptModeStdin,
+			Label:        "codex",
+			Kind:         "cli",
+			Command:      "codex",
+			Args:         []string{"exec", "--skip-git-repo-check"},
+			ModelArgs:    []string{"--model", "{{model}}"},
+			ThinkingArgs: []string{"-c", "model_reasoning_effort={{thinking}}"},
+			PromptMode:   PromptModeStdin,
 		},
 		"pi": {
-			Label:      "pi",
-			Kind:       "cli",
-			Command:    "pi",
-			Args:       []string{"--print"},
-			PromptMode: PromptModeStdin,
+			Label:        "pi",
+			Kind:         "cli",
+			Command:      "pi",
+			Args:         []string{"--print"},
+			ModelArgs:    []string{"--model", "{{model}}"},
+			ThinkingArgs: []string{"--thinking", "{{thinking}}"},
+			PromptMode:   PromptModeStdin,
 		},
 		"claude": {
-			Label:      "claude",
-			Kind:       "cli",
-			Command:    "claude",
-			Args:       []string{"-p"},
-			PromptMode: PromptModeStdin,
+			Label:        "claude",
+			Kind:         "cli",
+			Command:      "claude",
+			Args:         []string{"-p"},
+			ModelArgs:    []string{"--model", "{{model}}"},
+			ThinkingArgs: []string{"--effort", "{{thinking}}"},
+			PromptMode:   PromptModeStdin,
 		},
 		"antigravity": {
-			Label:      "antigravity",
-			Kind:       "cli",
-			Command:    "antigravity",
-			Args:       []string{"--print"},
-			PromptMode: PromptModeStdin,
+			Label:        "antigravity",
+			Kind:         "cli",
+			Command:      "antigravity",
+			Args:         []string{"--print"},
+			ModelArgs:    []string{"--model", "{{model}}"},
+			ThinkingArgs: []string{"--effort", "{{thinking}}"},
+			PromptMode:   PromptModeStdin,
 		},
 	}
 }
@@ -256,19 +268,28 @@ func mergeAgent(base, override AgentConfig) AgentConfig {
 	merged.Label = cmp.Or(strings.TrimSpace(override.Label), merged.Label)
 	merged.Kind = cmp.Or(strings.ToLower(strings.TrimSpace(override.Kind)), merged.Kind, "cli")
 	merged.Command = cmp.Or(strings.TrimSpace(override.Command), merged.Command)
+	merged.Model = cmp.Or(strings.TrimSpace(override.Model), merged.Model)
+	merged.Thinking = cmp.Or(strings.ToLower(strings.TrimSpace(override.Thinking)), merged.Thinking)
 	merged.MarkdownInstruction = cmp.Or(strings.TrimSpace(override.MarkdownInstruction), merged.MarkdownInstruction)
 	merged.PromptMode = PromptMode(cmp.Or(
 		strings.ToLower(strings.TrimSpace(string(override.PromptMode))),
 		string(merged.PromptMode),
 		string(PromptModeStdin),
 	))
-	if override.Args != nil {
-		merged.Args = slices.Clone(override.Args)
-	}
+	merged.Args = overrideSlice(merged.Args, override.Args)
+	merged.ModelArgs = overrideSlice(merged.ModelArgs, override.ModelArgs)
+	merged.ThinkingArgs = overrideSlice(merged.ThinkingArgs, override.ThinkingArgs)
 	if len(override.Env) > 0 {
 		merged.Env = mergeEnv(merged.Env, override.Env)
 	}
 	return merged
+}
+
+func overrideSlice(base, override []string) []string {
+	if override != nil {
+		return slices.Clone(override)
+	}
+	return base
 }
 
 func mergeEnv(base, override map[string]string) map[string]string {
@@ -315,11 +336,15 @@ synthesizer = "codex"
 # [agents.codex]
 # command = "codex"
 # args = ["exec", "--skip-git-repo-check"]
+# model = "o3"
+# thinking = "high"
 # prompt_mode = "stdin"
 #
 # [agents.pi]
 # command = "pi"
 # args = ["--print"]
+# model = "anthropic/claude-sonnet-4-5"
+# thinking = "medium"
 # prompt_mode = "stdin"
 `
 }

@@ -41,6 +41,8 @@ synthesizer = "pi"
 
 [agents.codex]
 args = ["exec", "--model", "o3"]
+model = "o3"
+thinking = "HIGH"
 
 [agents.custom]
 label = "Local Echo"
@@ -55,6 +57,10 @@ prompt_mode = "stdin"
 	assert.Equal(t, "pi", cfg.Synthesizer)
 	assert.Equal(t, []string{"exec", "--model", "o3"}, cfg.Agents["codex"].Args)
 	assert.Equal(t, "codex", cfg.Agents["codex"].Command)
+	assert.Equal(t, "o3", cfg.Agents["codex"].Model)
+	assert.Equal(t, "high", cfg.Agents["codex"].Thinking)
+	assert.Equal(t, []string{"--model", "{{model}}"}, cfg.Agents["codex"].ModelArgs)
+	assert.Equal(t, []string{"-c", "model_reasoning_effort={{thinking}}"}, cfg.Agents["codex"].ThinkingArgs)
 	assert.Equal(t, "Local Echo", cfg.Agents["custom"].DisplayLabel("custom"))
 	assert.Equal(t, "cat", cfg.Agents["custom"].Command)
 }

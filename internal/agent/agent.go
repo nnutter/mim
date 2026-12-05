@@ -23,11 +23,14 @@ type Message struct {
 	Content string
 }
 
-// Request carries a prompt, optional prior conversation history, and an
-// optional system/formatting instruction for a single agent run.
+// Request carries a prompt, optional prior conversation history, optional
+// per-request model/thinking overrides, and an optional system/formatting
+// instruction for a single agent run.
 type Request struct {
 	Prompt            string
 	History           []Message
+	Model             string
+	Thinking          string
 	SystemInstruction string
 }
 

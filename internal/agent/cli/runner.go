@@ -38,11 +38,16 @@ func (r *Runner) Label() string {
 	return r.label
 }
 
+// Model returns the default configured model name, or empty if CLI default.
+func (r *Runner) Model() string {
+	return r.cfg.Model
+}
+
 // Run invokes the configured CLI command, streams stdout chunks to emit, and
 // returns any execution or context error.
 func (r *Runner) Run(ctx context.Context, req agent.Request, emit func(agent.Event)) error {
 	prompt := r.buildPrompt(req)
-	cmd := r.buildCommand(ctx, prompt)
+	cmd := r.buildCommand(ctx, prompt, req)
 
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
@@ -69,8 +74,23 @@ func (r *Runner) Run(ctx context.Context, req agent.Request, emit func(agent.Eve
 	return nil
 }
 
-func (r *Runner) buildCommand(ctx context.Context, prompt string) *exec.Cmd {
+// Thinking returns the default configured thinking/effort level, or empty if
+// CLI default.
+func (r *Runner) Thinking() string {
+	return r.cfg.Thinking
+}
+
+func (r *Runner) buildCommand(ctx context.Context, prompt string, req agent.Request) *exec.Cmd {
 	args := slices.Clone(r.cfg.Args)
+	model := cmp.Or(strings.TrimSpace(req.Model), strings.TrimSpace(r.cfg.Model))
+	if model != "" {
+		args = appendExpandedArgs(args, r.cfg.ModelArgs, "{{model}}", model)
+	}
+	thinking := cmp.Or(strings.TrimSpace(req.Thinking), strings.TrimSpace(r.cfg.Thinking))
+	if thinking != "" {
+		args = appendExpandedArgs(args, r.cfg.ThinkingArgs, "{{thinking}}", thinking)
+	}
+
 	mode := cmp.Or(r.cfg.PromptMode, config.PromptModeStdin)
 	if mode == config.PromptModeArg {
 		args = append(args, prompt)
@@ -101,6 +121,13 @@ func (r *Runner) fail(emit func(agent.Event), err error) error {
 		emit(agent.ErrorEvent{Err: err})
 	}
 	return err
+}
+
+func appendExpandedArgs(dst, templates []string, placeholder, value string) []string {
+	for _, tmpl := range templates {
+		dst = append(dst, strings.ReplaceAll(tmpl, placeholder, value))
+	}
+	return dst
 }
 
 // New constructs a CLI [agent.Runner] from id and cfg.
