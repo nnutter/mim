@@ -4,20 +4,23 @@ import "charm.land/bubbles/v2/key"
 
 // KeyMap defines the keyboard bindings for the mim TUI.
 type KeyMap struct {
-	Submit     key.Binding
-	NextFocus  key.Binding
-	PrevFocus  key.Binding
-	Target1    key.Binding
-	Target2    key.Binding
-	Target3    key.Binding
-	SelectAll  key.Binding
-	ToggleMode key.Binding
-	Synthesize key.Binding
-	Zoom       key.Binding
-	Insert     key.Binding
-	Help       key.Binding
-	Cancel     key.Binding
-	Quit       key.Binding
+	Submit        key.Binding
+	NextFocus     key.Binding
+	PrevFocus     key.Binding
+	Target1       key.Binding
+	Target2       key.Binding
+	Target3       key.Binding
+	SelectAll     key.Binding
+	ToggleMode    key.Binding
+	Synthesize    key.Binding
+	CycleAgent    key.Binding
+	EditModel     key.Binding
+	CycleThinking key.Binding
+	Zoom          key.Binding
+	Insert        key.Binding
+	Help          key.Binding
+	Cancel        key.Binding
+	Quit          key.Binding
 }
 
 // FullHelp returns the grouped keybindings shown when help is expanded.
@@ -25,7 +28,7 @@ func (k KeyMap) FullHelp() [][]key.Binding {
 	return [][]key.Binding{
 		{k.Submit, k.Insert, k.NextFocus, k.PrevFocus},
 		{k.Target1, k.Target2, k.Target3, k.SelectAll},
-		{k.ToggleMode, k.Synthesize, k.Zoom, k.Cancel, k.Quit},
+		{k.ToggleMode, k.Synthesize, k.CycleAgent, k.EditModel, k.CycleThinking, k.Zoom, k.Cancel, k.Quit},
 	}
 }
 
@@ -80,6 +83,18 @@ func DefaultKeyMap() KeyMap {
 		Synthesize: key.NewBinding(
 			key.WithKeys("ctrl+s", "s"),
 			key.WithHelp("ctrl+s", "synthesize"),
+		),
+		CycleAgent: key.NewBinding(
+			key.WithKeys("c"),
+			key.WithHelp("c", "cycle agent"),
+		),
+		EditModel: key.NewBinding(
+			key.WithKeys("M"),
+			key.WithHelp("M", "set model"),
+		),
+		CycleThinking: key.NewBinding(
+			key.WithKeys("t"),
+			key.WithHelp("t", "cycle thinking"),
 		),
 		Zoom: key.NewBinding(
 			key.WithKeys("z"),

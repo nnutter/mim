@@ -11,6 +11,7 @@ import (
 	"charm.land/bubbles/v2/help"
 	"charm.land/bubbles/v2/key"
 	"charm.land/bubbles/v2/spinner"
+	"charm.land/bubbles/v2/textinput"
 	"charm.land/bubbles/v2/viewport"
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
@@ -31,12 +32,20 @@ const (
 	minTermLines = 14
 )
 
+// AgentOption pairs a pane [session.AgentSpec] with its [agent.Runner] for
+// interactive agent switching in the TUI.
+type AgentOption struct {
+	Spec   session.AgentSpec
+	Runner agent.Runner
+}
+
 // Options configures a new [Model].
 type Options struct {
-	Session       *session.Session
-	Runners       [3]agent.Runner
-	Theme         designet.Theme
-	InitialPrompt string
+	Session         *session.Session
+	Runners         [3]agent.Runner
+	AvailableAgents []AgentOption
+	Theme           designet.Theme
+	InitialPrompt   string
 }
 
 type agentEventMsg struct {
@@ -53,23 +62,26 @@ type agentStreamClosedMsg struct {
 
 // Model is the root Bubble Tea v2 model for mim.
 type Model struct {
-	session       *session.Session
-	runners       [3]agent.Runner
-	styles        Styles
-	keys          KeyMap
-	renderer      *markdown.Renderer
-	viewports     [3]viewport.Model
-	prompt        vimarea.Model
-	spinner       spinner.Model
-	help          help.Model
-	cancels       map[int]context.CancelFunc
-	focus         int
-	zoomed        bool
-	width         int
-	height        int
-	panesHeight   int
-	paneContentW  [3]int
-	initialPrompt string
+	session         *session.Session
+	runners         [3]agent.Runner
+	availableAgents []AgentOption
+	styles          Styles
+	keys            KeyMap
+	renderer        *markdown.Renderer
+	viewports       [3]viewport.Model
+	prompt          vimarea.Model
+	modelInput      textinput.Model
+	editingModel    bool
+	spinner         spinner.Model
+	help            help.Model
+	cancels         map[int]context.CancelFunc
+	focus           int
+	zoomed          bool
+	width           int
+	height          int
+	panesHeight     int
+	paneContentW    [3]int
+	initialPrompt   string
 }
 
 // Init starts the spinner and dispatches any initial CLI prompt.
@@ -154,6 +166,29 @@ func (m *Model) cycleFocus(delta int) {
 	} else {
 		m.prompt.Blur()
 	}
+}
+
+func (m *Model) cyclePaneAgent() {
+	if !m.isPaneFocused() {
+		return
+	}
+	if len(m.availableAgents) == 0 {
+		return
+	}
+	pane, ok := m.session.Pane(m.focus)
+	if !ok {
+		return
+	}
+	curIdx := -1
+	for i, opt := range m.availableAgents {
+		if opt.Spec.ID == pane.ID {
+			curIdx = i
+			break
+		}
+	}
+	next := m.availableAgents[(curIdx+1)%len(m.availableAgents)]
+	m.runners[m.focus] = next.Runner
+	m.session.SetPaneAgent(m.focus, next.Spec)
 }
 
 func (m *Model) finishCancel(paneIdx int) {
@@ -245,6 +280,9 @@ func (m Model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	if key.Matches(msg, m.keys.Cancel) {
 		return m.handleCancelOrQuit()
 	}
+	if m.editingModel {
+		return m.handleModelEditKey(msg)
+	}
 	if m.isPromptInsertMode() {
 		return m.handlePromptInsertKey(msg)
 	}
@@ -257,6 +295,25 @@ func (m Model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	return m.handlePaneKey(msg)
 }
 
+func (m Model) handleModelEditKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
+	switch msg.String() {
+	case "enter":
+		if m.isPaneFocused() {
+			m.session.SetPaneModel(m.focus, m.modelInput.Value())
+		}
+		m.editingModel = false
+		m.modelInput.Blur()
+		return m, nil
+	case "esc":
+		m.editingModel = false
+		m.modelInput.Blur()
+		return m, nil
+	}
+	var cmd tea.Cmd
+	m.modelInput, cmd = m.modelInput.Update(msg)
+	return m, cmd
+}
+
 func (m Model) handlePaneKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	if key.Matches(msg, m.keys.Insert) {
 		m.focusPromptInInsert()
@@ -266,6 +323,20 @@ func (m Model) handlePaneKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		m.zoomed = !m.zoomed
 		m.layout()
 		m.syncAllViewports()
+		return m, nil
+	}
+	if key.Matches(msg, m.keys.CycleAgent) {
+		m.cyclePaneAgent()
+		return m, nil
+	}
+	if key.Matches(msg, m.keys.EditModel) {
+		m.openModelEditor()
+		return m, nil
+	}
+	if key.Matches(msg, m.keys.CycleThinking) {
+		if m.isPaneFocused() {
+			m.session.CycleThinking(m.focus)
+		}
 		return m, nil
 	}
 	if m.isPaneFocused() {
@@ -383,6 +454,20 @@ func (m *Model) layout() {
 	m.help.SetWidth(m.width)
 }
 
+func (m *Model) openModelEditor() {
+	if !m.isPaneFocused() {
+		return
+	}
+	pane, ok := m.session.Pane(m.focus)
+	if !ok {
+		return
+	}
+	m.editingModel = true
+	m.modelInput.SetValue(pane.Model)
+	m.modelInput.CursorEnd()
+	m.modelInput.Focus()
+}
+
 func (m Model) paneOuterWidth(idx, visibleCount, colCount, baseWidth int, zoomed bool) int {
 	if zoomed {
 		return baseWidth
@@ -404,6 +489,17 @@ func (m Model) renderHeader() string {
 	return m.styles.Header.Width(m.width).Render(strings.Join(parts, " "))
 }
 
+func (m Model) renderModelEditor(border lipgloss.Style) string {
+	label := "pane"
+	if pane, ok := m.session.Pane(m.focus); ok {
+		label = fmt.Sprintf("pane %d (%s)", pane.Index+1, pane.Label)
+	}
+	meta := fmt.Sprintf("Model for %s · enter apply · esc cancel (empty = default)", label)
+	header := m.styles.PromptMeta.Render(meta)
+	inner := lipgloss.JoinVertical(lipgloss.Left, header, m.modelInput.View())
+	return border.Width(m.width).Height(promptLines+3).Padding(0, 1).Render(inner)
+}
+
 func (m Model) renderPane(pane *session.Pane, outerWidth int) string {
 	focused := m.focus == pane.Index
 	border := m.styles.PaneBorder
@@ -418,8 +514,9 @@ func (m Model) renderPane(pane *session.Pane, outerWidth int) string {
 		roleTag = " · synth"
 	}
 	title := titleStyle.Render(fmt.Sprintf("%d: %s%s", pane.Index+1, pane.Label, roleTag))
+	modelMeta := m.styles.Base.Subtle.Render("[" + pane.ModelSummary() + "]")
 	status := m.renderStatus(pane.Status)
-	header := lipgloss.NewStyle().MaxWidth(max(16, outerWidth-4)).MaxHeight(1).Render(title + " " + status)
+	header := lipgloss.NewStyle().MaxWidth(max(16, outerWidth-4)).MaxHeight(1).Render(title + " " + modelMeta + " " + status)
 
 	content := lipgloss.JoinVertical(lipgloss.Left, header, m.viewports[pane.Index].View())
 	return border.Width(outerWidth).Height(m.panesHeight).MaxHeight(m.panesHeight).Padding(0, 1).Render(content)
@@ -445,6 +542,9 @@ func (m Model) renderPanes() string {
 }
 
 func (m Model) renderPrompt() string {
+	if m.editingModel {
+		return m.renderModelEditor(m.styles.PromptBorderFocused)
+	}
 	border := m.styles.PromptBorder
 	if m.focus == focusPrompt {
 		border = m.styles.PromptBorderFocused
@@ -612,6 +712,8 @@ func New(opts Options) Model {
 
 	sp := spinner.New(spinner.WithSpinner(spinner.Dot))
 	h := help.New()
+	mi := textinput.New()
+	mi.Placeholder = "model name (empty for CLI default)"
 
 	var vps [3]viewport.Model
 	for i := range vps {
@@ -622,20 +724,22 @@ func New(opts Options) Model {
 	}
 
 	m := Model{
-		session:       opts.Session,
-		runners:       opts.Runners,
-		styles:        styles,
-		keys:          DefaultKeyMap(),
-		renderer:      markdown.NewRenderer(opts.Theme),
-		viewports:     vps,
-		prompt:        prompt,
-		spinner:       sp,
-		help:          h,
-		cancels:       make(map[int]context.CancelFunc),
-		focus:         focusPrompt,
-		width:         120,
-		height:        36,
-		initialPrompt: strings.TrimSpace(opts.InitialPrompt),
+		session:         opts.Session,
+		runners:         opts.Runners,
+		availableAgents: opts.AvailableAgents,
+		styles:          styles,
+		keys:            DefaultKeyMap(),
+		renderer:        markdown.NewRenderer(opts.Theme),
+		viewports:       vps,
+		prompt:          prompt,
+		modelInput:      mi,
+		spinner:         sp,
+		help:            h,
+		cancels:         make(map[int]context.CancelFunc),
+		focus:           focusPrompt,
+		width:           120,
+		height:          36,
+		initialPrompt:   strings.TrimSpace(opts.InitialPrompt),
 	}
 	m.layout()
 	return m

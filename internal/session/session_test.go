@@ -134,3 +134,40 @@ func TestModeTogglePreservesHistory(t *testing.T) {
 	assert.Equal(t, config.ModeCompare, sess.ToggleMode())
 	assert.Len(t, sess.VisiblePanes(), 2)
 }
+
+func TestModelSummaryAndCycleThinking(t *testing.T) {
+	sess := session.New(
+		config.ModeCompare,
+		"",
+		[2]session.AgentSpec{
+			{ID: "codex", Label: "Codex", Model: "o3", Thinking: "high"},
+			{ID: "pi", Label: "Pi"},
+		},
+		session.AgentSpec{ID: "synth", Label: "Synth"},
+	)
+
+	assert.Equal(t, "o3 · high", mustPane(t, sess, 0).ModelSummary())
+	assert.Equal(t, "default", mustPane(t, sess, 1).ModelSummary())
+
+	assert.Equal(t, "low", sess.CycleThinking(1))
+	assert.Equal(t, "default · low", mustPane(t, sess, 1).ModelSummary())
+
+	assert.True(t, sess.SetPaneModel(1, "claude-sonnet-4-5"))
+	assert.Equal(t, "claude-sonnet-4-5 · low", mustPane(t, sess, 1).ModelSummary())
+
+	assert.True(t, sess.SetPaneAgent(0, session.AgentSpec{
+		ID:       "antigravity",
+		Label:    "Antigravity",
+		Model:    "gemini-3-pro",
+		Thinking: "high",
+	}))
+	assert.Equal(t, "antigravity", mustPane(t, sess, 0).ID)
+	assert.Equal(t, "gemini-3-pro · high", mustPane(t, sess, 0).ModelSummary())
+
+	dispatches := sess.Submit("Check model propagation")
+	require.Len(t, dispatches, 2)
+	assert.Equal(t, "gemini-3-pro", dispatches[0].Request.Model)
+	assert.Equal(t, "high", dispatches[0].Request.Thinking)
+	assert.Equal(t, "claude-sonnet-4-5", dispatches[1].Request.Model)
+	assert.Equal(t, "low", dispatches[1].Request.Thinking)
+}

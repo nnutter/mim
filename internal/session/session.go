@@ -34,10 +34,17 @@ const (
 	StatusCanceled Status = "canceled"
 )
 
-// AgentSpec describes the identity of an agent assigned to a pane.
+// ThinkingLevels defines the cycle order for interactive thinking/effort
+// level adjustments. The empty string represents the CLI's built-in default.
+var ThinkingLevels = []string{"", "low", "medium", "high", "xhigh", "max", "off"}
+
+// AgentSpec describes the identity and model settings of an agent assigned to
+// a pane.
 type AgentSpec struct {
-	ID    string
-	Label string
+	ID       string
+	Label    string
+	Model    string
+	Thinking string
 }
 
 // Turn records one prompt/response exchange for a single pane.
@@ -61,6 +68,8 @@ type Pane struct {
 	Index       int
 	ID          string
 	Label       string
+	Model       string
+	Thinking    string
 	Role        PaneRole
 	Status      Status
 	Turns       []Turn
@@ -105,6 +114,17 @@ func (p *Pane) Markdown() string {
 		writeTurnMarkdown(&b, turn, p.isStreamingTurn(i), p.Streaming)
 	}
 	return b.String()
+}
+
+// ModelSummary returns a compact display string for the pane's configured
+// model and thinking/effort level.
+func (p *Pane) ModelSummary() string {
+	model := cmp.Or(strings.TrimSpace(p.Model), "default")
+	thinking := strings.TrimSpace(p.Thinking)
+	if thinking == "" {
+		return model
+	}
+	return model + " · " + thinking
 }
 
 func (p *Pane) isRunning(runID uint64) bool {
@@ -186,6 +206,20 @@ func (s *Session) CancelAll() {
 	}
 }
 
+// CycleThinking advances the thinking/effort level for paneIdx through
+// [ThinkingLevels] and returns the new value.
+func (s *Session) CycleThinking(paneIdx int) string {
+	pane, ok := s.Pane(paneIdx)
+	if !ok {
+		return ""
+	}
+	cur := strings.ToLower(strings.TrimSpace(pane.Thinking))
+	idx := slices.Index(ThinkingLevels, cur)
+	next := ThinkingLevels[(idx+1)%len(ThinkingLevels)]
+	pane.Thinking = next
+	return next
+}
+
 // FinishPane completes an active run for paneIdx and returns an automatic
 // synthesis dispatch if both researchers finished in synthesize mode.
 func (s *Session) FinishPane(paneIdx int, runID uint64, fullText string, runErr error) *Dispatch {
@@ -265,6 +299,31 @@ func (s *Session) SetMode(mode config.Mode) {
 		s.panes[2].Selected = false
 		s.autoSynthPending = false
 	}
+}
+
+// SetPaneAgent replaces the agent identity and default model/thinking settings
+// assigned to paneIdx.
+func (s *Session) SetPaneAgent(paneIdx int, spec AgentSpec) bool {
+	pane, ok := s.Pane(paneIdx)
+	if !ok {
+		return false
+	}
+	pane.ID = spec.ID
+	pane.Label = cmp.Or(strings.TrimSpace(spec.Label), spec.ID)
+	pane.Model = strings.TrimSpace(spec.Model)
+	pane.Thinking = strings.TrimSpace(spec.Thinking)
+	return true
+}
+
+// SetPaneModel sets the model override for paneIdx. An empty string reverts to
+// the CLI's default model.
+func (s *Session) SetPaneModel(paneIdx int, model string) bool {
+	pane, ok := s.Pane(paneIdx)
+	if !ok {
+		return false
+	}
+	pane.Model = strings.TrimSpace(model)
+	return true
 }
 
 // Submit starts a new prompt turn.
@@ -407,6 +466,9 @@ func (s *Session) startPane(idx int, displayPrompt string, req agent.Request) Di
 	runID := s.nextRunID
 
 	pane := s.panes[idx]
+	req.Model = cmp.Or(strings.TrimSpace(req.Model), strings.TrimSpace(pane.Model))
+	req.Thinking = cmp.Or(strings.TrimSpace(req.Thinking), strings.TrimSpace(pane.Thinking))
+
 	pane.Status = StatusRunning
 	pane.Streaming = ""
 	pane.ActiveRunID = runID
@@ -458,6 +520,8 @@ func New(mode config.Mode, synthesisPrompt string, researchers [2]AgentSpec, syn
 			Index:    0,
 			ID:       researchers[0].ID,
 			Label:    cmp.Or(researchers[0].Label, researchers[0].ID),
+			Model:    strings.TrimSpace(researchers[0].Model),
+			Thinking: strings.TrimSpace(researchers[0].Thinking),
 			Role:     RoleResearcher,
 			Status:   StatusIdle,
 			Selected: true,
@@ -466,6 +530,8 @@ func New(mode config.Mode, synthesisPrompt string, researchers [2]AgentSpec, syn
 			Index:    1,
 			ID:       researchers[1].ID,
 			Label:    cmp.Or(researchers[1].Label, researchers[1].ID),
+			Model:    strings.TrimSpace(researchers[1].Model),
+			Thinking: strings.TrimSpace(researchers[1].Thinking),
 			Role:     RoleResearcher,
 			Status:   StatusIdle,
 			Selected: true,
@@ -474,6 +540,8 @@ func New(mode config.Mode, synthesisPrompt string, researchers [2]AgentSpec, syn
 			Index:    2,
 			ID:       synthesizer.ID,
 			Label:    cmp.Or(synthesizer.Label, synthesizer.ID),
+			Model:    strings.TrimSpace(synthesizer.Model),
+			Thinking: strings.TrimSpace(synthesizer.Thinking),
 			Role:     RoleSynthesizer,
 			Status:   StatusIdle,
 			Selected: false,
